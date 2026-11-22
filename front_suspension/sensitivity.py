@@ -250,7 +250,9 @@ def main() -> None:
     ):
         failures = sum(failed_target(row, name) for row in random_rows)
         print(f"{name} failures: {failures}")
-    for name in ("camber_slope", "bump_camber_monotonic", "roll_center"):
+    for name in (
+        "camber_slope", "bump_camber_monotonic", "roll_center", "ride_frequency",
+    ):
         failures = sum(failed_target(row, name) for row in random_rows)
         print(f"{name} soft-target failures: {failures}")
     report_individual_failures(rows[1 : 1 + 2 * len(ADJUSTABLE_DIMENSIONS)])

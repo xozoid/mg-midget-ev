@@ -17,6 +17,7 @@ from front_suspension.helpers.constraints import (
     BUMP_STEER_PP,
     DROOP_CAMBER_MAX,
     DROOP_STEERING_ARM_X_MIN,
+    RIDE_FREQUENCY,
     ROLL_CENTER_PP,
     SHOCK,
     STATIC_CAMBER,
@@ -50,6 +51,7 @@ class SuspensionTargetValues:
     bump_steer_pp_deg: float
     wheel_center_x_in: float
     roll_center_pp_in: float
+    ride_frequency_hz: float
     shock_length_min_in: float
     shock_length_max_in: float
 
@@ -68,6 +70,7 @@ class SuspensionTargetTests:
     bump_steer: bool
     wheel_center: bool
     roll_center: bool
+    ride_frequency: bool
     shock_length: bool
 
     @property
@@ -145,6 +148,74 @@ class SuspensionSweep:
         return [s.shock_length for s in self.bump]
 
     @cached_property
+    def motion_ratio(self) -> list[float]:
+        """Shock compression per unit of bump travel, in sample order.
+
+        Raises:
+            ValueError: If travel samples are insufficient or repeated.
+
+        """
+        travel = np.asarray(self.bump_range, dtype=float)
+        order = np.argsort(travel)
+        ordered_travel = travel[order]
+        minimum_samples = 2
+        if len(travel) < minimum_samples or np.any(np.diff(ordered_travel) <= 0):
+            msg = "Motion ratio requires at least two distinct travel samples"
+            raise ValueError(msg)
+        lengths = np.asarray(self.shock_length)[order]
+        slope = np.gradient(
+            lengths,
+            ordered_travel,
+            edge_order=2 if len(travel) > minimum_samples else 1,
+        )
+        return list((-slope)[np.argsort(order)])
+
+    @cached_property
+    def spring_force(self) -> list[float]:
+        """Spring compression forces in pounds for upward wheel loads.
+
+        The calculation assumes a fixed rack and neglects friction and other loads.
+
+        Raises:
+            ValueError: If the shock motion ratio is zero.
+
+        """
+        ratio = np.asarray(self.motion_ratio)
+        if np.any(np.isclose(ratio, 0, atol=1e-10)):
+            msg = "Spring force is undefined when shock motion is zero"
+            raise ValueError(msg)
+        loads = np.asarray([state.wheel_load for state in self.bump])
+        return list(loads / ratio)
+
+    @cached_property
+    def spring_force_rest(self) -> float:
+        """Spring force at the sample nearest zero bump, in pounds."""
+        forces = self.spring_force
+        index = min(range(len(self.bump_range)), key=lambda i: abs(self.bump_range[i]))
+        return float(forces[index])
+
+    @cached_property
+    def ride_frequency(self) -> float:
+        """Approximate undamped ride frequency at rest, in hertz.
+
+        Wheel load is treated as the supported sprung weight, and the local
+        shock motion ratio is assumed constant for small displacements.
+
+        Raises:
+            ValueError: If wheel load or spring rate is not positive.
+
+        """
+        ratios = self.motion_ratio
+        index = min(range(len(self.bump_range)), key=lambda i: abs(self.bump_range[i]))
+        wheel_load = self.bump[index].wheel_load
+        if wheel_load <= 0 or self.geometry.spring_rate <= 0:
+            msg = "Ride frequency requires positive wheel load and spring rate"
+            raise ValueError(msg)
+        wheel_rate = self.geometry.spring_rate * ratios[index] ** 2
+        gravity_in_per_s2 = 386.0886
+        return float(np.sqrt(wheel_rate * gravity_in_per_s2 / wheel_load) / (2 * np.pi))
+
+    @cached_property
     def roll_center(self) -> list[float]:
         """Roll-center heights above ground in inches over wheel travel."""
         return [s.roll_center.z - s.wheel_contact.z for s in self.bump]
@@ -219,6 +290,7 @@ class SuspensionSweep:
             bump_steer_pp_deg=float(np.ptp(toe_range_deg)),
             wheel_center_x_in=static_center_x_in,
             roll_center_pp_in=float(np.ptp(interval_values(roll_center_in, *BUMP))),
+            ride_frequency_hz=self.ride_frequency,
             shock_length_min_in=float(np.min(shock_range_in)),
             shock_length_max_in=float(np.max(shock_range_in)),
         )
@@ -249,6 +321,9 @@ class SuspensionSweep:
             ),
             bump_steer=values.bump_steer_pp_deg <= BUMP_STEER_PP.deg,
             roll_center=values.roll_center_pp_in <= ROLL_CENTER_PP,
+            ride_frequency=(
+                RIDE_FREQUENCY[0] <= values.ride_frequency_hz <= RIDE_FREQUENCY[1]
+            ),
             shock_length=(
                 SHOCK[0] <= values.shock_length_min_in
                 and values.shock_length_max_in <= SHOCK[1]
@@ -348,6 +423,12 @@ class SuspensionSweep:
             "Roll center peak-to-peak (soft)",
             f"{values.roll_center_pp_in:6.3f} in",
             f"<= {ROLL_CENTER_PP:.3f} in",
+        )
+        line(
+            tests.ride_frequency,
+            "Ride frequency (soft)",
+            f"{values.ride_frequency_hz:6.3f} Hz",
+            f"{RIDE_FREQUENCY[0]:.3f} to {RIDE_FREQUENCY[1]:.3f} Hz",
         )
         line(
             tests.wheel_center,

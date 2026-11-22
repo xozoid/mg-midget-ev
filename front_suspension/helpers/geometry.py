@@ -50,6 +50,7 @@ class SuspensionState:
     axle_center: Point
     axle_axis: Point  # unit vector originating at axle_center, pointing outward
     kp_axis: Point  # unit vector originating at axle_center, pointing upward
+    wheel_load: float = 900 / 2
 
     @cached_property
     def shock_length(self) -> float:
@@ -298,6 +299,8 @@ class GeometryFixed:
     shock_hard_z: float = 20.5
     shock_lpz: float = 0
     shock_lpx: float = 8
+
+    spring_rate: float = 500
 
     @cached_property
     def lp(self) -> Point:

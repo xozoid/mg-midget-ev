@@ -29,6 +29,7 @@ def main() -> None:
     for index, fixed in selected:
         fixed.plot(output / f"candidate_{index:02d}_geometry.png")
         sweeper = SuspensionSweep(fixed)
+        print(sweeper.ride_frequency)
         print(f"Candidate {index:02d}: {fixed}")
         sweeper.report()
         sweeper.plot(output / f"candidate_{index:02d}_sweep.png")

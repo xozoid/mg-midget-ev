@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import unittest
 import tempfile
+import math
 from contextlib import redirect_stdout
 from dataclasses import replace
 from io import StringIO
@@ -10,7 +11,11 @@ from pathlib import Path
 
 from colorama import Fore, Style
 
-from front_suspension.helpers.constraints import DROOP_STEERING_ARM_X_MIN, SHOCK
+from front_suspension.helpers.constraints import (
+    DROOP_STEERING_ARM_X_MIN,
+    RIDE_FREQUENCY,
+    SHOCK,
+)
 from front_suspension.helpers.geometry import GeometryFixed, Solver
 from front_suspension.helpers.sweeper import SuspensionSweep
 from front_suspension.helpers.utils import Point
@@ -18,6 +23,61 @@ from front_suspension.helpers.utils import Point
 
 class TestSuspensionTargets(unittest.TestCase):
     """Check target evaluation using the suspension solver."""
+
+    def test_ride_frequency_target_is_inclusive_and_soft(self) -> None:
+        values = SuspensionSweep(GeometryFixed()).target_values
+        for frequency, expected in (
+            (RIDE_FREQUENCY[0], True),
+            (RIDE_FREQUENCY[1], True),
+            (RIDE_FREQUENCY[0] - 0.01, False),
+            (RIDE_FREQUENCY[1] + 0.01, False),
+        ):
+            with self.subTest(frequency=frequency):
+                sweep = SuspensionSweep(GeometryFixed())
+                sweep.__dict__["target_values"] = replace(
+                    values, ride_frequency_hz=frequency,
+                )
+                tests = sweep.target_tests
+                self.assertEqual(tests.ride_frequency, expected)
+                self.assertTrue(
+                    replace(
+                        tests, static_camber=True, static_toe=True, bump_camber=True,
+                        droop_camber=True, droop_steering_arm=True, bump_steer=True,
+                        wheel_center=True, shock_length=True,
+                    ).hard_constraints_passed,
+                )
+
+    def test_ride_frequency_uses_rest_motion_ratio(self) -> None:
+        sweep = SuspensionSweep(GeometryFixed(), bump_range=[-0.1, 0.0, 0.1])
+        wheel_load = sweep.bump[1].wheel_load
+        sweep.__dict__["motion_ratio"] = [0.3, 0.5, 0.7]
+        expected = (sweep.geometry.spring_rate * 0.25 * 386.0886 / wheel_load) ** 0.5
+        self.assertAlmostEqual(sweep.ride_frequency, expected / (2 * math.pi))
+
+    def test_spring_force_rest_uses_nearest_sample(self) -> None:
+        sweep = SuspensionSweep(GeometryFixed(), bump_range=[1.0, -0.1, -1.0])
+        sweep.__dict__["spring_force"] = [100.0, 200.0, 300.0]
+
+        self.assertEqual(sweep.spring_force_rest, 200.0)
+
+    def test_spring_force_uses_shock_motion_and_preserves_sample_order(self) -> None:
+        sweep = SuspensionSweep(GeometryFixed(), bump_range=[0.01, 0.0, -0.01])
+        force = sweep.spring_force
+        expected = -sweep.bump[1].wheel_load * 0.02 / (
+            sweep.shock_length[0] - sweep.shock_length[2]
+        )
+        self.assertAlmostEqual(force[1], expected)
+        forward = SuspensionSweep(GeometryFixed(), bump_range=[-0.01, 0.0, 0.01])
+        for actual, expected_force in zip(
+            force, reversed(forward.spring_force), strict=True,
+        ):
+            self.assertAlmostEqual(actual, expected_force)
+
+    def test_spring_force_rejects_zero_shock_motion(self) -> None:
+        sweep = SuspensionSweep(GeometryFixed(), bump_range=[-1.0, 1.0])
+        sweep.__dict__["shock_length"] = [12.0, 12.0]
+        with self.assertRaisesRegex(ValueError, "shock motion"):
+            _ = sweep.spring_force
 
     def test_shock_length_limits_are_hard_and_inclusive(self) -> None:
         sweep = SuspensionSweep(GeometryFixed(), bump_range=[3.0, 2.5, 0.0, -2.0, -3.0])

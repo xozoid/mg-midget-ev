@@ -25,5 +25,6 @@ CANDIDATES = [
         shock_hard_z=19.200,
         shock_lpx=8.000,
         shock_lpz=-0.247,
+        spring_rate=300,
     ),
 ]
