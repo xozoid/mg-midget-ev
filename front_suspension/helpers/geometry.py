@@ -34,6 +34,7 @@ class SuspensionState:
     uf: Point
     rack: Point
     tie_rod: Point
+    steering_arm: Point
 
     wheel_r: float
     wheel_center: Point
@@ -164,6 +165,7 @@ class SuspensionState:
             uf=self.uf - offset,
             rack=self.rack - offset,
             tie_rod=self.tie_rod - offset,
+            steering_arm=self.steering_arm - offset,
             wheel_center=self.wheel_center - offset,
             _wheel_contact_z=0.0,
             axle_center=self.axle_center - offset,
@@ -265,6 +267,9 @@ class GeometryFixed:
     # kp[x,y,z] is in the kingpin's coordinate system
     kp_uf_kpx: float = 0.75
     kp_lf_kpx: float = -1
+
+    steering_arm_kpx: float = -2.008
+    steering_arm_kpz: float = 6.797
 
     axle_kpz: float = 3.682
 
@@ -474,6 +479,15 @@ class Solver:
         return self._kp0 + self.g.axle_kpz * self._kpz
 
     @cached_property
+    def steering_arm(self) -> Point:
+        """The inboard envelope of the steering arm mount."""
+        return (
+            self._kp0
+            + self.g.steering_arm_kpz * self._kpz
+            + self.g.steering_arm_kpx * self._kpx
+        )
+
+    @cached_property
     def _wx(self) -> Point:
         wx_straight = self._kpz.rotate(
             self.g.four_bar_axis,
@@ -594,6 +608,7 @@ class Solver:
             uf=self.uf,
             rack=self.g.rack,
             tie_rod=self.tie_rod,
+            steering_arm=self.steering_arm,
             wheel_r=self.g.wheel_r,
             wheel_center=self.wheel_center,
             _wheel_contact_z=self.wheel_contact_z,

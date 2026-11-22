@@ -38,6 +38,7 @@ SearchRow = TypedDict(
         "bump_camber_increase_deg": NotRequired[float],
         "bump_camber_max_deg": NotRequired[float],
         "droop_camber_max_deg": NotRequired[float],
+        "droop_steering_arm_x_in": NotRequired[float],
         "bump_steer_pp_deg": NotRequired[float],
         "wheel_center_x_in": NotRequired[float],
         "roll_center_pp_in": NotRequired[float],
@@ -191,6 +192,7 @@ def evaluate(combination: tuple[float, ...]) -> SearchRow:
         row["bump_camber_increase_deg"] = values.bump_camber_increase_deg
         row["bump_camber_max_deg"] = values.bump_camber_max_deg
         row["droop_camber_max_deg"] = values.droop_camber_max_deg
+        row["droop_steering_arm_x_in"] = values.droop_steering_arm_x_in
         row["bump_steer_pp_deg"] = values.bump_steer_pp_deg
         row["wheel_center_x_in"] = values.wheel_center_x_in
         row["roll_center_pp_in"] = values.roll_center_pp_in

@@ -2,12 +2,15 @@
 from __future__ import annotations
 
 import unittest
+import tempfile
 from contextlib import redirect_stdout
 from dataclasses import replace
 from io import StringIO
+from pathlib import Path
 
 from colorama import Fore, Style
 
+from front_suspension.helpers.constraints import DROOP_STEERING_ARM_X_MIN
 from front_suspension.helpers.geometry import GeometryFixed, Solver
 from front_suspension.helpers.sweeper import SuspensionSweep
 from front_suspension.helpers.utils import Point
@@ -15,6 +18,47 @@ from front_suspension.helpers.utils import Point
 
 class TestSuspensionTargets(unittest.TestCase):
     """Check target evaluation using the suspension solver."""
+
+    def test_droop_steering_arm_limit_is_hard_and_inclusive(self) -> None:
+        sweep = SuspensionSweep(GeometryFixed(), bump_range=[2.5, -3.0, -1.0])
+        sweep.__dict__["steering_arm_x"] = [21.0, 18.0, 19.0]
+        values = sweep.target_values
+        self.assertAlmostEqual(values.droop_steering_arm_x_in, 18.5)
+
+        for x, expected in ((DROOP_STEERING_ARM_X_MIN, True), (18.374, False)):
+            with self.subTest(x=x):
+                sample = SuspensionSweep(GeometryFixed())
+                sample.__dict__["target_values"] = replace(
+                    values, droop_steering_arm_x_in=x,
+                )
+                tests = sample.target_tests
+                self.assertEqual(tests.droop_steering_arm, expected)
+                self.assertEqual(
+                    replace(
+                        tests, static_camber=True, static_toe=True,
+                        bump_camber=True, droop_camber=True, bump_steer=True,
+                        wheel_center=True,
+                    ).hard_constraints_passed,
+                    expected,
+                )
+
+    def test_plot_includes_steering_arm_positions(self) -> None:
+        sweep = SuspensionSweep(GeometryFixed(), bump_range=[-1.0, 0.0, 1.0])
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "sweep.png"
+            sweep.plot(path)
+            self.assertTrue(path.is_file())
+
+        self.assertEqual(sweep.steering_arm_x, [s.steering_arm.x for s in sweep.bump])
+        self.assertAlmostEqual(
+            sweep.bump[0].world.steering_arm.x,
+            sweep.steering_arm_x[0],
+        )
+        self.assertAlmostEqual(
+            sweep.bump[0].world.steering_arm.z,
+            sweep.bump[0].steering_arm.z - sweep.bump[0].wheel_contact.z,
+        )
 
     def test_wheel_center_target_uses_wheel_center(self) -> None:
         sweep = SuspensionSweep(GeometryFixed(), bump_range=[-2.0, 0.0, 2.5])
@@ -53,6 +97,7 @@ class TestSuspensionTargets(unittest.TestCase):
             static_camber=True,
             bump_camber=True,
             droop_camber=True,
+            droop_steering_arm=True,
             bump_steer=True,
             wheel_center=True,
         )
@@ -131,6 +176,7 @@ class TestSuspensionTargets(unittest.TestCase):
                 static_toe=True,
                 bump_camber=True,
                 droop_camber=True,
+                droop_steering_arm=True,
                 bump_steer=True,
                 wheel_center=True,
             ).hard_constraints_passed,

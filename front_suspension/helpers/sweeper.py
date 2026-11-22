@@ -16,6 +16,7 @@ from front_suspension.helpers.constraints import (
     BUMP_CAMBER_MAX,
     BUMP_STEER_PP,
     DROOP_CAMBER_MAX,
+    DROOP_STEERING_ARM_X_MIN,
     ROLL_CENTER_PP,
     STATIC_CAMBER,
     STATIC_CAMBER_SLOPE,
@@ -44,6 +45,7 @@ class SuspensionTargetValues:
     bump_camber_increase_deg: float
     bump_camber_max_deg: float
     droop_camber_max_deg: float
+    droop_steering_arm_x_in: float
     bump_steer_pp_deg: float
     wheel_center_x_in: float
     roll_center_pp_in: float
@@ -59,6 +61,7 @@ class SuspensionTargetTests:
     bump_camber_monotonic: bool
     bump_camber: bool
     droop_camber: bool
+    droop_steering_arm: bool
     bump_steer: bool
     wheel_center: bool
     roll_center: bool
@@ -72,6 +75,7 @@ class SuspensionTargetTests:
                 self.static_toe,
                 self.bump_camber,
                 self.droop_camber,
+                self.droop_steering_arm,
                 self.bump_steer,
                 self.wheel_center,
             ),
@@ -126,6 +130,11 @@ class SuspensionSweep:
         return [s.wheel_center.x for s in self.bump]
 
     @cached_property
+    def steering_arm_x(self) -> list[float]:
+        """Steering-arm lateral positions in inches over wheel travel."""
+        return [s.steering_arm.x for s in self.bump]
+
+    @cached_property
     def roll_center(self) -> list[float]:
         """Roll-center heights above ground in inches over wheel travel."""
         return [s.roll_center.z - s.wheel_contact.z for s in self.bump]
@@ -150,6 +159,7 @@ class SuspensionSweep:
         camber_deg = np.asarray(self.camber)[order]
         toe_deg = np.asarray(self.bump_steer)[order]
         center_x_in = np.asarray(self.wheel_center_x)[order]
+        steering_arm_x_in = np.asarray(self.steering_arm_x)[order]
         roll_center_in = np.asarray(self.roll_center)[order]
 
         # NOTE: Interpolated endpoints keep extra travel outside the target range
@@ -191,6 +201,9 @@ class SuspensionSweep:
             bump_camber_increase_deg=float(max(0.0, np.max(np.diff(bump_camber_deg)))),
             bump_camber_max_deg=float(np.max(bump_camber_deg)),
             droop_camber_max_deg=float(np.max(droop_camber_deg)),
+            droop_steering_arm_x_in=float(
+                np.interp(BUMP[0], travel_in, steering_arm_x_in),
+            ),
             bump_steer_pp_deg=float(np.ptp(toe_range_deg)),
             wheel_center_x_in=static_center_x_in,
             roll_center_pp_in=float(np.ptp(interval_values(roll_center_in, *BUMP))),
@@ -217,6 +230,9 @@ class SuspensionSweep:
             bump_camber_monotonic=values.bump_camber_increase_deg <= 0,
             bump_camber=values.bump_camber_max_deg <= BUMP_CAMBER_MAX.deg,
             droop_camber=values.droop_camber_max_deg <= DROOP_CAMBER_MAX.deg,
+            droop_steering_arm=(
+                values.droop_steering_arm_x_in >= DROOP_STEERING_ARM_X_MIN
+            ),
             bump_steer=values.bump_steer_pp_deg <= BUMP_STEER_PP.deg,
             roll_center=values.roll_center_pp_in <= ROLL_CENTER_PP,
             wheel_center=WHEEL_CENTER_X[0]
@@ -298,6 +314,12 @@ class SuspensionSweep:
             f"<= {BUMP_STEER_PP.deg:.3f} deg",
         )
         line(
+            tests.droop_steering_arm,
+            "Droop steering arm X",
+            f"{values.droop_steering_arm_x_in:6.3f} in",
+            f">= {DROOP_STEERING_ARM_X_MIN:.3f} in",
+        )
+        line(
             tests.roll_center,
             "Roll center peak-to-peak (soft)",
             f"{values.roll_center_pp_in:6.3f} in",
@@ -351,7 +373,25 @@ class SuspensionSweep:
         roll_ax.axhline(rc_max, color="tab:red", linestyle="--")
         roll_ax.axvline(0, color="0.5", linestyle=":", linewidth=0.8)
         roll_ax.legend(fontsize="small")
-        axes[2, 1].set_visible(False)
+        axes[2, 1].plot(self.bump_range, self.steering_arm_x)
+        axes[2, 1].set_title("Steering arm lateral position")
+        axes[2, 1].set_ylabel("Lateral position (in)")
+        axes[2, 1].set_xlabel("Bump travel (in)")
+        axes[2, 1].axvline(0, color="0.5", linestyle=":", linewidth=0.8)
+        axes[2, 1].plot(
+            BUMP[0], DROOP_STEERING_ARM_X_MIN, marker="_", markersize=12,
+            color="tab:red", label="Droop steering arm minimum",
+        )
+        steering_arm_ylim = axes[2, 1].get_ylim()
+        axes[2, 1].fill_between(
+            [BUMP[0], 0],
+            min(steering_arm_ylim[0], DROOP_STEERING_ARM_X_MIN),
+            DROOP_STEERING_ARM_X_MIN,
+            color="tab:red",
+            alpha=0.08,
+        )
+        axes[2, 1].set_ylim(steering_arm_ylim)
+        axes[2, 1].legend(fontsize="small")
 
         camber_ax = axes[0, 0]
         # NOTE: The camber ceiling changes at rest height; static targets only

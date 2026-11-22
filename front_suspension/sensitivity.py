@@ -154,6 +154,7 @@ def report_individual_failures(rows: list[dict[str, object]]) -> None:
                     "static_toe",
                     "bump_camber",
                     "droop_camber",
+                    "droop_steering_arm",
                     "bump_steer",
                     "wheel_center",
                 )
@@ -241,6 +242,7 @@ def main() -> None:
         "static_toe",
         "bump_camber",
         "droop_camber",
+        "droop_steering_arm",
         "bump_steer",
         "wheel_center",
     ):
