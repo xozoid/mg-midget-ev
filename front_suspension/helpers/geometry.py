@@ -35,6 +35,8 @@ class SuspensionState:
     rack: Point
     tie_rod: Point
     steering_arm: Point
+    shock_hard: Point
+    shock_arm: Point
 
     wheel_r: float
     wheel_center: Point
@@ -48,6 +50,17 @@ class SuspensionState:
     axle_center: Point
     axle_axis: Point  # unit vector originating at axle_center, pointing outward
     kp_axis: Point  # unit vector originating at axle_center, pointing upward
+
+    @cached_property
+    def shock_length(self) -> float:
+        """The distance between the shock mounts in inches."""
+        return abs(self.shock_hard - self.shock_arm)
+
+    @cached_property
+    def shock_angle(self) -> Angle:
+        """The unsigned shock-axis angle from global vertical."""
+        shock = self.shock_hard - self.shock_arm
+        return Angle.atan(float(np.hypot(shock.x, shock.y)), abs(shock.z))
 
     @cached_property
     def _instant_center_homogeneous(self) -> np.ndarray:
@@ -140,6 +153,7 @@ class SuspensionState:
         plt.line(self.axle_center, self.wheel_center, linestyle=":")
         plt.ellipse(self.wheel_center, self.axle_axis, self.wheel_r)
         plt.line(self.rack, self.tie_rod, linestyle=":")
+        plt.line(self.shock_hard, self.shock_arm, linestyle="-.")
         plt.line(self.roll_center, self.roll_center, marker="o", linestyle="none")
         # NOTE: Parallel arms have an instant center at infinity, so there
         # is no finite construction point to draw.
@@ -166,6 +180,8 @@ class SuspensionState:
             rack=self.rack - offset,
             tie_rod=self.tie_rod - offset,
             steering_arm=self.steering_arm - offset,
+            shock_hard=self.shock_hard - offset,
+            shock_arm=self.shock_arm - offset,
             wheel_center=self.wheel_center - offset,
             _wheel_contact_z=0.0,
             axle_center=self.axle_center - offset,
@@ -278,6 +294,11 @@ class GeometryFixed:
         default_factory=lambda: Angle.from_deg(-96.48),
     )
 
+    shock_hard_x: float = 16
+    shock_hard_z: float = 20.5
+    shock_lpz: float = 0
+    shock_lpx: float = 8
+
     @cached_property
     def lp(self) -> Point:
         """The lower pickup point."""
@@ -323,6 +344,16 @@ class GeometryFixed:
             msg = "Kingpin offsets exceed fulcrum separation"
             raise ValueError(msg)
         return Angle.asin(x / self.arm_outer)
+
+    @cached_property
+    def shock_hard_y(self) -> float:
+        """The upper shock hard mount coordinate."""
+        return self.lp_y - (self.shock_hard_z - self.lp_z) * self.caster.tan
+
+    @cached_property
+    def shock_hard(self) -> Point:
+        """The upper shock hard mount point."""
+        return Point(self.shock_hard_x, self.shock_hard_y, self.shock_hard_z)
 
     def plot(
         self,
@@ -429,24 +460,40 @@ class Solver:
             self.g.arm_outer,
         )
 
-    def _from_four_bar(self, point: Point) -> Point:
+    @cached_property
+    def _lp0(self) -> Point:
+        """The origin of the lower-arm coordinate system."""
+        return self.g.lp
+
+    @cached_property
+    def _lpx(self) -> Point:
         a = self._arm_lower_elevation
-        x = point.x * a.cos - point.y * a.sin
-        z = point.x * a.sin + point.y * a.cos
-        # Positive caster tilts the top of the wheel towards the driver (-Y)
-        return self.g.lp + Point(x, -z * self.g.caster.sin, z * self.g.caster.cos)
+        return Point(a.cos, -a.sin * self.g.caster.sin, a.sin * self.g.caster.cos)
+
+    @cached_property
+    def _lpz(self) -> Point:
+        a = self._arm_lower_elevation
+        # Positive caster tilts the top of the wheel towards the driver (-Y).
+        return Point(-a.sin, -a.cos * self.g.caster.sin, a.cos * self.g.caster.cos)
+
+    @cached_property
+    def shock_arm(self) -> Point:
+        """The shock mount on the lower arm."""
+        return self._lp0 + self.g.shock_lpx * self._lpx + self.g.shock_lpz * self._lpz
 
     # lf = lower fulcrum
     @cached_property
     def lf(self) -> Point:
         """The lower fulcrum point."""
-        return self._from_four_bar(self._four_bar.ol)
+        point = self._four_bar.ol
+        return self._lp0 + point.x * self._lpx + point.y * self._lpz
 
     # uf = upper fulcrum
     @cached_property
     def uf(self) -> Point:
         """The upper fulcrum point."""
-        return self._from_four_bar(self._four_bar.ou)
+        point = self._four_bar.ou
+        return self._lp0 + point.x * self._lpx + point.y * self._lpz
 
     @cached_property
     def outer_axis(self) -> Point:
@@ -609,6 +656,8 @@ class Solver:
             rack=self.g.rack,
             tie_rod=self.tie_rod,
             steering_arm=self.steering_arm,
+            shock_hard=self.g.shock_hard,
+            shock_arm=self.shock_arm,
             wheel_r=self.g.wheel_r,
             wheel_center=self.wheel_center,
             _wheel_contact_z=self.wheel_contact_z,

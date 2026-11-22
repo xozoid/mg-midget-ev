@@ -10,7 +10,7 @@ from pathlib import Path
 
 from colorama import Fore, Style
 
-from front_suspension.helpers.constraints import DROOP_STEERING_ARM_X_MIN
+from front_suspension.helpers.constraints import DROOP_STEERING_ARM_X_MIN, SHOCK
 from front_suspension.helpers.geometry import GeometryFixed, Solver
 from front_suspension.helpers.sweeper import SuspensionSweep
 from front_suspension.helpers.utils import Point
@@ -18,6 +18,33 @@ from front_suspension.helpers.utils import Point
 
 class TestSuspensionTargets(unittest.TestCase):
     """Check target evaluation using the suspension solver."""
+
+    def test_shock_length_limits_are_hard_and_inclusive(self) -> None:
+        sweep = SuspensionSweep(GeometryFixed(), bump_range=[3.0, 2.5, 0.0, -2.0, -3.0])
+        sweep.__dict__["shock_length"] = [30.0, SHOCK[0], 12.0, SHOCK[1], 1.0]
+        values = sweep.target_values
+        self.assertEqual(values.shock_length_min_in, SHOCK[0])
+        self.assertEqual(values.shock_length_max_in, SHOCK[1])
+        for low, high, expected in (
+            (*SHOCK, True),
+            (SHOCK[0] - 0.01, SHOCK[1], False),
+            (SHOCK[0], SHOCK[1] + 0.01, False),
+        ):
+            with self.subTest(low=low, high=high):
+                sample = SuspensionSweep(GeometryFixed())
+                sample.__dict__["target_values"] = replace(
+                    values, shock_length_min_in=low, shock_length_max_in=high,
+                )
+                tests = sample.target_tests
+                self.assertEqual(tests.shock_length, expected)
+                self.assertEqual(
+                    replace(
+                        tests, static_camber=True, static_toe=True, bump_camber=True,
+                        droop_camber=True, droop_steering_arm=True, bump_steer=True,
+                        wheel_center=True,
+                    ).hard_constraints_passed,
+                    expected,
+                )
 
     def test_droop_steering_arm_limit_is_hard_and_inclusive(self) -> None:
         sweep = SuspensionSweep(GeometryFixed(), bump_range=[2.5, -3.0, -1.0])
@@ -38,6 +65,7 @@ class TestSuspensionTargets(unittest.TestCase):
                         tests, static_camber=True, static_toe=True,
                         bump_camber=True, droop_camber=True, bump_steer=True,
                         wheel_center=True,
+                        shock_length=True,
                     ).hard_constraints_passed,
                     expected,
                 )
@@ -100,6 +128,7 @@ class TestSuspensionTargets(unittest.TestCase):
             droop_steering_arm=True,
             bump_steer=True,
             wheel_center=True,
+            shock_length=True,
         )
 
         passed = result.hard_constraints_passed
@@ -179,6 +208,7 @@ class TestSuspensionTargets(unittest.TestCase):
                 droop_steering_arm=True,
                 bump_steer=True,
                 wheel_center=True,
+                shock_length=True,
             ).hard_constraints_passed,
         )
 

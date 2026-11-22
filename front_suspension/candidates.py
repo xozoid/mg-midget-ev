@@ -21,5 +21,9 @@ CANDIDATES = [
         arm_upper=7.311,
         up_x=13.914,
         up_z=7.998 + 7.587,
+        shock_hard_x=15.847,
+        shock_hard_z=19.200,
+        shock_lpx=8.000,
+        shock_lpz=-0.247,
     ),
 ]

@@ -18,6 +18,7 @@ from front_suspension.helpers.constraints import (
     DROOP_CAMBER_MAX,
     DROOP_STEERING_ARM_X_MIN,
     ROLL_CENTER_PP,
+    SHOCK,
     STATIC_CAMBER,
     STATIC_CAMBER_SLOPE,
     STATIC_TOE,
@@ -49,6 +50,8 @@ class SuspensionTargetValues:
     bump_steer_pp_deg: float
     wheel_center_x_in: float
     roll_center_pp_in: float
+    shock_length_min_in: float
+    shock_length_max_in: float
 
 
 @dataclass(frozen=True)
@@ -65,6 +68,7 @@ class SuspensionTargetTests:
     bump_steer: bool
     wheel_center: bool
     roll_center: bool
+    shock_length: bool
 
     @property
     def hard_constraints_passed(self) -> bool:
@@ -78,6 +82,7 @@ class SuspensionTargetTests:
                 self.droop_steering_arm,
                 self.bump_steer,
                 self.wheel_center,
+                self.shock_length,
             ),
         )
 
@@ -135,6 +140,11 @@ class SuspensionSweep:
         return [s.steering_arm.x for s in self.bump]
 
     @cached_property
+    def shock_length(self) -> list[float]:
+        """Shock lengths in inches over wheel travel."""
+        return [s.shock_length for s in self.bump]
+
+    @cached_property
     def roll_center(self) -> list[float]:
         """Roll-center heights above ground in inches over wheel travel."""
         return [s.roll_center.z - s.wheel_contact.z for s in self.bump]
@@ -161,6 +171,7 @@ class SuspensionSweep:
         center_x_in = np.asarray(self.wheel_center_x)[order]
         steering_arm_x_in = np.asarray(self.steering_arm_x)[order]
         roll_center_in = np.asarray(self.roll_center)[order]
+        shock_length_in = np.asarray(self.shock_length)[order]
 
         # NOTE: Interpolated endpoints keep extra travel outside the target range
         # from changing the result and include rest when it was not sampled.
@@ -193,6 +204,7 @@ class SuspensionSweep:
         bump_camber_deg = interval_values(camber_deg, 0, BUMP[1])
         droop_camber_deg = interval_values(camber_deg, BUMP[0], 0)
         toe_range_deg = interval_values(toe_deg, *BUMP)
+        shock_range_in = interval_values(shock_length_in, *BUMP)
         static_center_x_in = float(np.interp(0, travel_in, center_x_in))
         return SuspensionTargetValues(
             static_camber_deg=static_camber_deg,
@@ -207,6 +219,8 @@ class SuspensionSweep:
             bump_steer_pp_deg=float(np.ptp(toe_range_deg)),
             wheel_center_x_in=static_center_x_in,
             roll_center_pp_in=float(np.ptp(interval_values(roll_center_in, *BUMP))),
+            shock_length_min_in=float(np.min(shock_range_in)),
+            shock_length_max_in=float(np.max(shock_range_in)),
         )
 
     @cached_property
@@ -235,6 +249,10 @@ class SuspensionSweep:
             ),
             bump_steer=values.bump_steer_pp_deg <= BUMP_STEER_PP.deg,
             roll_center=values.roll_center_pp_in <= ROLL_CENTER_PP,
+            shock_length=(
+                SHOCK[0] <= values.shock_length_min_in
+                and values.shock_length_max_in <= SHOCK[1]
+            ),
             wheel_center=WHEEL_CENTER_X[0]
             <= values.wheel_center_x_in
             <= WHEEL_CENTER_X[1],
@@ -270,6 +288,12 @@ class SuspensionSweep:
                 f"{name:35}: {actual} (target {target})",
             )
 
+        line(
+            tests.shock_length,
+            "Shock length range",
+            f"{values.shock_length_min_in:.3f} to {values.shock_length_max_in:.3f} in",
+            f"{SHOCK[0]:.3f} to {SHOCK[1]:.3f} in",
+        )
         line(
             tests.static_camber,
             "Static camber",
@@ -337,7 +361,7 @@ class SuspensionSweep:
         path: Path,
     ) -> None:
         """Save suspension responses to bump travel and steering rack movement."""
-        fig, axes = plt.subplots(3, 2, figsize=(12, 13), constrained_layout=True)
+        fig, axes = plt.subplots(3, 3, figsize=(15, 15), constrained_layout=True)
         axes[0, 0].plot(self.bump_range, self.camber)
         axes[0, 0].set_title("Camber")
         axes[0, 0].set_ylabel("Camber (deg)")
@@ -353,6 +377,19 @@ class SuspensionSweep:
         axes[1, 1].plot(self.steering_range, [s.toe.deg for s in self.steering])
         axes[1, 1].set_title("Steering response")
         axes[1, 1].set_ylabel("Toe (deg)")
+
+        axes[0, 2].plot(self.bump_range, self.shock_length)
+        axes[0, 2].set_title("Shock length")
+        axes[0, 2].set_ylabel("Length (in)")
+        axes[0, 2].axhspan(
+            *SHOCK, color="tab:green", alpha=0.08, label="Shock length range",
+        )
+        axes[0, 2].legend(fontsize="small")
+
+        axes[1, 2].plot(self.bump_range, [s.shock_angle.deg for s in self.bump])
+        axes[1, 2].set_title("Shock angle")
+        axes[1, 2].set_ylabel("Angle from vertical (deg)")
+        axes[2, 2].set_visible(False)
 
         roll_ax = axes[2, 0]
         roll_ax.plot(self.bump_range, self.roll_center)
@@ -464,8 +501,10 @@ class SuspensionSweep:
             ax.axvline(0, color="0.5", linestyle=":", linewidth=0.8)
             ax.legend(fontsize="small")
 
-        for ax in (axes[0, 0], axes[0, 1], axes[1, 0]):
+        for ax in (axes[0, 0], axes[0, 1], axes[1, 0], axes[0, 2], axes[1, 2]):
             ax.set_xlabel("Bump travel (in)")
+        axes[0, 2].axvline(0, color="0.5", linestyle=":", linewidth=0.8)
+        axes[1, 2].axvline(0, color="0.5", linestyle=":", linewidth=0.8)
         axes[1, 1].set_xlabel("Steering rack displacement (in)")
         for ax in axes.flat:
             ax.grid(visible=True, alpha=0.3)

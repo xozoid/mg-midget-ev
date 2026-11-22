@@ -157,6 +157,7 @@ def report_individual_failures(rows: list[dict[str, object]]) -> None:
                     "droop_steering_arm",
                     "bump_steer",
                     "wheel_center",
+                    "shock_length",
                 )
                 if failed_target(row, name)
             ]
@@ -245,6 +246,7 @@ def main() -> None:
         "droop_steering_arm",
         "bump_steer",
         "wheel_center",
+        "shock_length",
     ):
         failures = sum(failed_target(row, name) for row in random_rows)
         print(f"{name} failures: {failures}")

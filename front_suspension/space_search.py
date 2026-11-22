@@ -42,6 +42,8 @@ SearchRow = TypedDict(
         "bump_steer_pp_deg": NotRequired[float],
         "wheel_center_x_in": NotRequired[float],
         "roll_center_pp_in": NotRequired[float],
+        "shock_length_min_in": NotRequired[float],
+        "shock_length_max_in": NotRequired[float],
     },
 )
 
@@ -196,6 +198,8 @@ def evaluate(combination: tuple[float, ...]) -> SearchRow:
         row["bump_steer_pp_deg"] = values.bump_steer_pp_deg
         row["wheel_center_x_in"] = values.wheel_center_x_in
         row["roll_center_pp_in"] = values.roll_center_pp_in
+        row["shock_length_min_in"] = values.shock_length_min_in
+        row["shock_length_max_in"] = values.shock_length_max_in
         row["solvable"] = True
         row["pass"] = sweep.target_tests.hard_constraints_passed
     return row
