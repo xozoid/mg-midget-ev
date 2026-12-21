@@ -1,2 +1,9 @@
 # Force LF checkout for all source files
 * text=auto eol=lf
+
+# Inventor documents are binary and can be large.
+*.ipt filter=lfs diff=lfs merge=lfs -text
+*.iam filter=lfs diff=lfs merge=lfs -text
+*.idw filter=lfs diff=lfs merge=lfs -text
+*.ipn filter=lfs diff=lfs merge=lfs -text
+*.dwg filter=lfs diff=lfs merge=lfs -text
