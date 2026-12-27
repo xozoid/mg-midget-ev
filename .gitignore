@@ -28,3 +28,8 @@ coastdown_output
 *.png
 *.csv
 outp
+
+# Autodesk Inventor backups and local working files
+OldVersions/
+*.ipj.bak
+*.lck
